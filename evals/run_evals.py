@@ -4,6 +4,7 @@ import math
 import os
 import time
 from decimal import Decimal
+from itertools import permutations
 
 from langchain_core.messages import AIMessage
 from tools.sql_tools import _get_connection,query_database
@@ -45,6 +46,22 @@ def same_result(mine,agent):
             return False
     return True
 
+def same_any_order(mine, agent):
+    if len(agent) == 0:
+        return same_result(mine, agent)
+    for order in permutations(range(len(agent[0]))):
+        new_rows = []
+        for row in agent: 
+            new_row = []
+            for position in order:
+                new_row.append(row[position])
+            new_rows.append(tuple(new_row))
+        try:
+            if same_result(mine, new_rows): 
+                return True
+        except TypeError:
+            continue
+    return False
 
 tools = [query_database]
 tool_map = {"query_database":query_database}
@@ -77,7 +94,7 @@ for entry in golden:
     result = "FAIL"
     if agent_sql is not None:
         try:
-            if same_result(my_rows, run_sql(agent_sql)):
+            if same_any_order(my_rows, run_sql(agent_sql)):
                 result = "PASS"
         except Exception as error:  # the agent's SQL is broken or can't be compared
             print(entry["id"], "error:", error)
@@ -92,3 +109,10 @@ for entry in golden:
 
     print(entry["id"], result, f"{seconds}s")
     time.sleep(10)  # stay under 15 requests per minute
+
+with open(RESULTS_FILE, "r", newline="", encoding="utf-8") as f: 
+    data = csv.DictReader(f)
+    rows = [row for row in data if row['model']==model_name]
+    passed = len ([row for row in rows if row['result']=='PASS'])
+    time_taken = sum([float(row['seconds']) for row in rows]) / len(rows)
+    print(f"Number of questions passed: {passed}/{len(rows)} \nAvg time taken: {round(time_taken,2)}")
