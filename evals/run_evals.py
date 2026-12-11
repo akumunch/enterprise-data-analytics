@@ -99,10 +99,9 @@ for entry in golden:
         except Exception as error:  # the agent's SQL is broken or can't be compared
             print(entry["id"], "error:", error)
 
-    is_new_file = not os.path.exists(RESULTS_FILE)
     with open(RESULTS_FILE, "a", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=FIELDS)
-        if is_new_file:
+        if f.tell() == 0:
             writer.writeheader()
         writer.writerow({"id": entry["id"], "model": model_name, "result": result,
                          "seconds": seconds, "agent_sql": agent_sql})

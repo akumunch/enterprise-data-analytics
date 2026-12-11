@@ -1,18 +1,46 @@
 id,model,result,seconds,agent_sql
-Q1,gemini-3.5-flash-lite,PASS,1.51,SELECT COUNT(*) AS customer_count FROM customers
-Q2,gemini-3.5-flash-lite,PASS,0.92,SELECT COUNT(*) FROM products WHERE discontinued = 1
-Q2b,gemini-3.5-flash-lite,PASS,1.72,"SELECT product_name, ROUND(CAST((unit_price * units_in_stock) AS NUMERIC), 2) AS stock_value FROM products WHERE discontinued = 1 AND units_in_stock > 0"
-Q2c,gemini-3.5-flash-lite,PASS,1.6,"SELECT SUM(CAST(unit_price * units_in_stock AS numeric(10,2))) AS total_stock_value FROM products WHERE discontinued = 1 AND units_in_stock > 0"
-Q3,gemini-3.5-flash-lite,PASS,1.04,"SELECT product_name, unit_price FROM products WHERE unit_price = (SELECT MAX(unit_price) FROM products)"
-Q3b,gemini-3.5-flash-lite,FAIL,5.18,"SELECT product_name, unit_price FROM products ORDER BY unit_price DESC LIMIT 5;"
-Q3c,gemini-3.5-flash-lite,PASS,1.76,"SELECT product_name, unit_price FROM products WHERE unit_price = 62.5;"
-Q4,gemini-3.5-flash-lite,PASS,1.16,SELECT COUNT(*) FROM orders WHERE ship_country = 'Germany';
-Q4b,gemini-3.5-flash-lite,PASS,1.11,SELECT COUNT(*) FROM orders WHERE ship_country = 'Germany' AND shipped_date IS NOT NULL
-Q5,gemini-3.5-flash-lite,PASS,0.84,SELECT COUNT(*) FROM suppliers WHERE country = 'USA';
-Q5b,gemini-3.5-flash-lite,FAIL,2.54,"SELECT country, COUNT(*) AS supplier_count FROM suppliers GROUP BY country ORDER BY supplier_count DESC"
-Q5c,gemini-3.5-flash-lite,PASS,1.52,"WITH supplier_counts AS (
-    SELECT country, COUNT(*) AS supplier_count 
-    FROM suppliers 
+Q1,gemini-3.5-flash-lite,PASS,1.36,SELECT COUNT(*) FROM customers
+Q2,gemini-3.5-flash-lite,PASS,6.45,SELECT count(*) FROM products WHERE discontinued = 1
+Q2b,gemini-3.5-flash-lite,PASS,4.44,"SELECT product_name, ROUND((unit_price * units_in_stock)::numeric, 2) AS stock_value FROM products WHERE discontinued = 1 AND units_in_stock > 0"
+Q2c,gemini-3.5-flash-lite,PASS,5.23,"SELECT CAST(SUM(unit_price * units_in_stock) AS NUMERIC(10,2)) AS total_stock_value FROM products WHERE discontinued = 1 AND units_in_stock > 0"
+Q3,gemini-3.5-flash-lite,PASS,3.05,"SELECT product_name, unit_price FROM products WHERE unit_price = (SELECT MAX(unit_price) FROM products)"
+Q3b,gemini-3.5-flash-lite,PASS,2.72,"WITH RankedPrices AS (
+    SELECT product_name, unit_price,
+           DENSE_RANK() OVER (ORDER BY unit_price DESC) as rnk
+    FROM products
+)
+SELECT product_name, unit_price
+FROM RankedPrices
+WHERE rnk = 2;"
+Q3c,gemini-3.5-flash-lite,PASS,1.23,"WITH RankedPrices AS (
+    SELECT DISTINCT unit_price
+    FROM products
+    ORDER BY unit_price DESC
+)
+SELECT p.product_name, p.unit_price
+FROM products p
+JOIN RankedPrices rp ON p.unit_price = rp.unit_price
+WHERE p.unit_price = (
+    SELECT unit_price FROM RankedPrices LIMIT 1 OFFSET 4
+)
+ORDER BY p.product_name;"
+Q4,gemini-3.5-flash-lite,PASS,2.05,SELECT COUNT(*) FROM orders WHERE ship_country = 'Germany';
+Q4b,gemini-3.5-flash-lite,PASS,2.19,SELECT COUNT(*) FROM orders WHERE ship_country = 'Germany' AND shipped_date IS NOT NULL
+Q5,gemini-3.5-flash-lite,PASS,2.97,SELECT COUNT(*) FROM suppliers WHERE country = 'USA';
+Q5b,gemini-3.5-flash-lite,PASS,5.3,"SELECT country, COUNT(*) AS supplier_count
+FROM suppliers
+GROUP BY country
+HAVING COUNT(*) = (
+    SELECT MAX(cnt)
+    FROM (
+        SELECT COUNT(*) AS cnt
+        FROM suppliers
+        GROUP BY country
+    ) sub
+)"
+Q5c,gemini-3.5-flash-lite,PASS,1.7,"WITH supplier_counts AS (
+    SELECT country, COUNT(*) AS supplier_count
+    FROM suppliers
     GROUP BY country
 ),
 ranked_suppliers AS (
@@ -20,60 +48,63 @@ ranked_suppliers AS (
            DENSE_RANK() OVER (ORDER BY supplier_count DESC) as rnk
     FROM supplier_counts
 )
-SELECT country, supplier_count 
-FROM ranked_suppliers 
+SELECT country, supplier_count
+FROM ranked_suppliers
 WHERE rnk = 2;"
-Q6,gemini-3.5-flash-lite,PASS,1.69,"SELECT ROUND(AVG(freight)::numeric, 2) AS avg_freight FROM orders;"
-Q6b,gemini-3.5-flash-lite,PASS,1.36,"SELECT ROUND(AVG(COALESCE(freight, 0))::numeric, 2) AS avg_freight FROM orders;"
-Q7,gemini-3.5-flash-lite,PASS,0.97,"SELECT ROUND(SUM(unit_price * quantity * (1 - discount))::numeric, 2) AS total_revenue FROM order_details"
-Q8,gemini-3.5-flash-lite,FAIL,1.35,"
-SELECT 
-    e.employee_id, 
-    e.first_name, 
-    e.last_name, 
-    COUNT(o.order_id) AS order_count
+Q6,gemini-3.5-flash-lite,PASS,3.5,"SELECT ROUND(CAST(AVG(freight) AS NUMERIC), 2) AS avg_freight FROM orders;"
+Q6b,gemini-3.5-flash-lite,PASS,5.46,"SELECT ROUND(CAST(AVG(COALESCE(freight, 0)) AS NUMERIC), 2) AS average_freight FROM orders"
+Q7,gemini-3.5-flash-lite,PASS,5.35,"SELECT ROUND(CAST(SUM(unit_price * quantity * (1 - discount)) AS numeric), 2) AS total_revenue FROM order_details;"
+Q8,gemini-3.5-flash-lite,PASS,1.45,"SELECT e.employee_id, e.first_name || ' ' || e.last_name AS full_name, COUNT(o.order_id) AS order_count
 FROM employees e
 JOIN orders o ON e.employee_id = o.employee_id
 GROUP BY e.employee_id, e.first_name, e.last_name
-ORDER BY order_count DESC;
-"
-Q9,gemini-3.5-flash-lite,PASS,2.19,"WITH order_counts AS (
-  SELECT c.company_name, COUNT(o.order_id) AS order_count
-  FROM customers c
-  JOIN orders o ON c.customer_id = o.customer_id
-  GROUP BY c.customer_id, c.company_name
-),
-max_orders AS (
-  SELECT MAX(order_count) AS max_count FROM order_counts
-)
-SELECT company_name, order_count
-FROM order_counts
-WHERE order_count = (SELECT max_count FROM max_orders);"
-Q10,gemini-3.5-flash-lite,FAIL,1.03,"SELECT c.category_name, COUNT(p.product_id) AS product_count
+HAVING COUNT(o.order_id) = (
+    SELECT MAX(order_counts.cnt)
+    FROM (
+        SELECT COUNT(order_id) AS cnt
+        FROM orders
+        GROUP BY employee_id
+    ) AS order_counts
+)"
+Q9,gemini-3.5-flash-lite,PASS,1.15,"SELECT c.company_name, COUNT(o.order_id) AS order_count
+FROM customers c
+JOIN orders o ON c.customer_id = o.customer_id
+GROUP BY c.customer_id, c.company_name
+HAVING COUNT(o.order_id) = (
+    SELECT MAX(order_counts.cnt)
+    FROM (
+        SELECT COUNT(order_id) AS cnt
+        FROM orders
+        GROUP BY customer_id
+    ) AS order_counts
+)"
+Q10,gemini-3.5-flash-lite,PASS,4.46,"SELECT c.category_name, COUNT(p.product_id) AS product_count
 FROM categories c
 JOIN products p ON c.category_id = p.category_id
-GROUP BY c.category_id, c.category_name
-ORDER BY product_count DESC;"
-Q11,gemini-3.5-flash-lite,FAIL,2.79,SELECT COUNT(*) FROM products; SELECT COUNT(DISTINCT product_id) FROM order_details;
-Q12,gemini-3.5-flash-lite,PASS,2.74,"WITH customer_spending AS (
+GROUP BY c.category_name
+HAVING COUNT(p.product_id) = (
+    SELECT MAX(sub.cnt)
+    FROM (
+        SELECT COUNT(product_id) AS cnt
+        FROM products
+        GROUP BY category_id
+    ) sub
+);"
+Q11,gemini-3.5-flash-lite,FAIL,10.47,SELECT COUNT(DISTINCT product_id) FROM order_details
+Q12,gemini-3.5-flash-lite,PASS,3.59,"WITH customer_spend AS (
     SELECT 
         c.company_name,
-        ROUND(CAST(SUM(od.unit_price * od.quantity * (1 - od.discount)) AS NUMERIC), 2) AS total_spend
+        ROUND(CAST(SUM(od.unit_price * od.quantity * (1 - od.discount)) AS NUMERIC), 2) AS spend
     FROM customers c
     JOIN orders o ON c.customer_id = o.customer_id
     JOIN order_details od ON o.order_id = od.order_id
     GROUP BY c.customer_id, c.company_name
-),
-average_spend AS (
-    SELECT AVG(total_spend) AS avg_spend
-    FROM customer_spending
 )
-SELECT company_name, total_spend
-FROM customer_spending, average_spend
-WHERE total_spend > avg_spend
-ORDER BY total_spend DESC;
-"
-Q13,gemini-3.5-flash-lite,PASS,3.81,"WITH customer_country_revenue AS (
+SELECT company_name, spend
+FROM customer_spend
+WHERE spend > (SELECT AVG(spend) FROM customer_spend)
+ORDER BY spend DESC;"
+Q13,gemini-3.5-flash-lite,PASS,4.39,"WITH CustomerRevenue AS (
     SELECT 
         c.customer_id,
         c.company_name,
@@ -84,14 +115,14 @@ Q13,gemini-3.5-flash-lite,PASS,3.81,"WITH customer_country_revenue AS (
     JOIN order_details od ON o.order_id = od.order_id
     GROUP BY c.customer_id, c.company_name, c.country
 ),
-ranked_customers AS (
+RankedCustomers AS (
     SELECT 
         customer_id,
         company_name,
         country,
         revenue,
         DENSE_RANK() OVER (PARTITION BY country ORDER BY revenue DESC) as rank
-    FROM customer_country_revenue
+    FROM CustomerRevenue
 )
 SELECT 
     customer_id,
@@ -99,17 +130,16 @@ SELECT
     country,
     revenue,
     rank
-FROM ranked_customers
+FROM RankedCustomers
 WHERE rank <= 3
-ORDER BY country, rank, revenue DESC;
+ORDER BY country, revenue DESC, company_name;
 "
-Q14,gemini-3.5-flash-lite,PASS,18.46,"WITH monthly_revenue AS (
+Q14,gemini-3.5-flash-lite,PASS,10.77,"WITH monthly_revenue AS (
     SELECT 
         TO_CHAR(o.order_date, 'YYYY-MM') AS month,
         ROUND(CAST(SUM(od.unit_price * od.quantity * (1 - od.discount)) AS NUMERIC), 2) AS revenue
     FROM orders o
     JOIN order_details od ON o.order_id = od.order_id
-    WHERE o.order_date IS NOT NULL
     GROUP BY TO_CHAR(o.order_date, 'YYYY-MM')
 ),
 with_lag AS (
@@ -121,11 +151,12 @@ with_lag AS (
 )
 SELECT 
     month,
-    revenue,
-    prev_revenue,
     CASE 
         WHEN prev_revenue IS NULL THEN NULL
-        ELSE ROUND(CAST(((revenue - prev_revenue) / prev_revenue) * 100 AS NUMERIC), 2)
-    END AS percentage_change
+        ELSE ROUND(CAST(((revenue - prev_revenue) / prev_revenue) * 100.0 AS NUMERIC), 2)
+    END AS percentage_change,
+    revenue,
+    prev_revenue AS previous_month_revenue
 FROM with_lag
-ORDER BY month;"
+ORDER BY month;
+"
