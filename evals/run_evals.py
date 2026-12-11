@@ -5,6 +5,7 @@ import os
 import time
 from decimal import Decimal
 from itertools import permutations
+import sys
 
 from langchain_core.messages import AIMessage
 from tools.sql_tools import _get_connection,query_database
@@ -67,10 +68,10 @@ tools = [query_database]
 tool_map = {"query_database":query_database}
 llm_with_tools = llm.bind_tools(tools)
 
-with open("evals/golden.json", encoding = "utf-8") as f:
+with open(sys.argv[1], encoding = "utf-8") as f:
     golden = json.load(f)
 
-RESULTS_FILE = "evals/results.csv"
+RESULTS_FILE = sys.argv[2]
 FIELDS = ["id", "model", "result", "seconds", "agent_sql"]
 
 # questions already scored with this model are skipped

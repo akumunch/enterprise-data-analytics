@@ -1,0 +1,80 @@
+id,model,result,seconds,agent_sql
+H1,gemini-3.5-flash-lite,PASS,10.35,"SELECT country, COUNT(*) AS customer_count
+FROM customers
+GROUP BY country
+HAVING COUNT(*) = (
+    SELECT MIN(cnt)
+    FROM (
+        SELECT COUNT(*) AS cnt
+        FROM customers
+        GROUP BY country
+    ) sub
+)
+ORDER BY country;"
+H2,gemini-3.5-flash-lite,PASS,12.56,"WITH RankedSuppliers AS (
+  SELECT 
+    s.company_name, 
+    COUNT(p.product_id) AS product_count,
+    DENSE_RANK() OVER (ORDER BY COUNT(p.product_id) DESC) as rnk
+  FROM suppliers s
+  JOIN products p ON s.supplier_id = p.supplier_id
+  GROUP BY s.supplier_id, s.company_name
+)
+SELECT company_name, product_count
+FROM RankedSuppliers
+WHERE rnk <= 3
+ORDER BY product_count DESC, company_name;"
+H3,gemini-3.5-flash-lite,PASS,16.43,"SELECT 
+    c.category_name, 
+    ROUND(CAST(SUM(od.unit_price * od.quantity * (1 - od.discount)) AS NUMERIC), 2) AS revenue
+FROM customers cust
+JOIN orders o ON cust.customer_id = o.customer_id
+JOIN order_details od ON o.order_id = od.order_id
+JOIN products p ON od.product_id = p.product_id
+JOIN categories c ON p.category_id = c.category_id
+WHERE cust.country = 'Germany'
+GROUP BY c.category_name
+ORDER BY revenue DESC;"
+H4,gemini-3.5-flash-lite,PASS,5.77,"SELECT DISTINCT p.product_id, p.product_name
+FROM products p
+JOIN suppliers s ON p.supplier_id = s.supplier_id
+JOIN order_details od ON p.product_id = od.product_id
+JOIN orders o ON od.order_id = o.order_id
+JOIN customers c ON o.customer_id = c.customer_id
+WHERE s.country = 'Japan' AND c.country = 'France';"
+H5,gemini-3.5-flash-lite,PASS,25.43,"SELECT o.order_id, c.company_name, o.required_date, o.shipped_date
+FROM orders o
+JOIN customers c ON o.customer_id = c.customer_id
+WHERE o.order_date >= '1997-01-01' AND o.order_date <= '1997-12-31'
+  AND o.shipped_date > o.required_date
+ORDER BY o.order_id"
+H6,gemini-3.5-flash-lite,PASS,2.83,"SELECT o.order_id, c.company_name, o.ship_region 
+FROM orders o 
+JOIN customers c ON o.customer_id = c.customer_id 
+WHERE o.shipped_date IS NULL"
+H7,gemini-3.5-flash-lite,PASS,5.92,"SELECT customer_id, company_name FROM customers WHERE customer_id NOT IN (SELECT customer_id FROM orders)"
+H8,gemini-3.5-flash-lite,PASS,10.16,"SELECT 
+    e.first_name || ' ' || e.last_name AS employee_name,
+    m.first_name || ' ' || m.last_name AS manager_name
+FROM employees e
+LEFT JOIN employees m ON e.reports_to = m.employee_id;"
+H9,gemini-3.5-flash-lite,PASS,3.94,"SELECT p.product_name, SUM(od.quantity) AS units_sold
+FROM products p
+JOIN order_details od ON p.product_id = od.product_id
+JOIN orders o ON od.order_id = o.order_id
+WHERE EXTRACT(YEAR FROM o.order_date) = 1997
+GROUP BY p.product_id, p.product_name
+HAVING SUM(od.quantity) = (
+    SELECT MAX(sub.total_qty)
+    FROM (
+        SELECT SUM(od2.quantity) AS total_qty
+        FROM order_details od2
+        JOIN orders o2 ON od2.order_id = o2.order_id
+        WHERE EXTRACT(YEAR FROM o2.order_date) = 1997
+        GROUP BY od2.product_id
+    ) sub
+)"
+H10,gemini-3.5-flash-lite,PASS,10.47,"SELECT 
+  CAST(ROUND(CAST(SUM(CASE WHEN shipped_date > required_date THEN 1 ELSE 0 END) AS NUMERIC) * 100.0 / COUNT(*), 2) AS REAL) AS percentage_late
+FROM orders
+WHERE shipped_date IS NOT NULL AND required_date IS NOT NULL;"
